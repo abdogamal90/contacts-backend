@@ -26,7 +26,7 @@ npm install
 Make sure .env has at least these keys:
 
 ```env
-JWT_SECRET=your_secret
+JWT_SECRET=<generated, at least 32 characters; see SECURITY.md>
 PORT=8000
 MONGO_URL=mongodb://root:example@localhost:27018/contacts_app?authSource=admin
 ```

@@ -8,7 +8,7 @@ function verifyToken(req, res, next) {
   if (!token) return res.status(401).json({ error: 'No token provided' });
 
   try {
-    const decoded = jwt.verify(token, jwtSecret);
+    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
 
     // Preferred unified shape
     req.user = {

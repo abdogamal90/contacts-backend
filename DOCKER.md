@@ -131,7 +131,7 @@ docker exec contacts-mongo mongorestore --username root --password example --aut
 ## Environment Variables
 
 ### Required Variables
-- `JWT_SECRET` - Secret key for JWT token generation (MUST change in production)
+- `JWT_SECRET` - Secret key for JWT token generation (at least 32 random characters; the app refuses to start otherwise, see SECURITY.md)
 - `MONGO_URL` - MongoDB connection string
 - `MONGO_INITDB_ROOT_USERNAME` - MongoDB root username
 - `MONGO_INITDB_ROOT_PASSWORD` - MongoDB root password
