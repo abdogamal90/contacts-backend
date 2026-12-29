@@ -34,8 +34,18 @@ This project includes complete Docker configuration for both development and pro
    ```
 
 3. Access the application:
-   - Backend API: http://localhost:3000
+   - Backend API over HTTPS: `https://$DOMAIN` (Caddy, ports 80 and 443)
    - MongoDB: localhost:27017
+
+#### HTTPS
+
+The `caddy` service in `docker-compose.prod.yml` terminates TLS for `DOMAIN` and proxies to the `api` service (including `/socket.io`). Caddy gets and renews a Let's Encrypt certificate automatically, so before starting:
+
+- Point a DNS `A`/`AAAA` record for `DOMAIN` at the host running Docker.
+- Open ports 80 and 443 to the internet (port 80 is needed for the certificate challenge).
+- Set `DOMAIN` (for example `api.example.com`) in `.env.production`.
+
+Clients (the Netlify and Vercel proxies) should then target `https://DOMAIN`. Certificate issuance and renewal are logged by the `caddy` service: `docker-compose -f docker-compose.prod.yml logs -f caddy`.
 
 ## File Structure
 
@@ -135,6 +145,7 @@ docker exec contacts-mongo mongorestore --username root --password example --aut
 - `MONGO_URL` - MongoDB connection string
 - `MONGO_INITDB_ROOT_USERNAME` - MongoDB root username
 - `MONGO_INITDB_ROOT_PASSWORD` - MongoDB root password
+- `DOMAIN` - Production only: the public domain name Caddy serves over HTTPS (see HTTPS above)
 
 ### Optional Variables
 - `NODE_ENV` - Environment (development/production)

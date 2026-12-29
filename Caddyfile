@@ -1,0 +1,8 @@
+# Public HTTPS entry point for the API (used by docker-compose.prod.yml).
+# Caddy obtains and renews a Let's Encrypt certificate for DOMAIN automatically, which
+# needs DNS for DOMAIN pointing at this host and ports 80 and 443 reachable from the internet.
+# Caddy's reverse_proxy passes WebSocket upgrades through, so /socket.io works over TLS.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy api:{$PORT:3000}
+}
