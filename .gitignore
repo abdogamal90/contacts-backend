@@ -41,5 +41,4 @@ temp
 # Docker volumes (if running locally)
 mongo-data/
 
-.env.example
-.env.production.example
+dist

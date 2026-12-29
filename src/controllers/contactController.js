@@ -5,9 +5,13 @@ const Contact = require('../models/Contact');
  */
 const buildOwnerFilter = (req) => {
   const isAdmin = req.user?.role === 'admin';
-  if (isAdmin && req.query.user && req.query.user.id) return { owner: req.query.user.id };
+  // Express 5 parses queries with the "simple" parser, so nested `user[id]` never arrives; use a flat key.
+  if (isAdmin && typeof req.query.userId === 'string' && req.query.userId) return { owner: req.query.userId };
   return { owner: req.user.id };
 };
+
+const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const containsRegex = (text) => new RegExp(escapeRegex(text), 'i');
 
 /**
  * GET /contacts
@@ -21,40 +25,44 @@ const buildOwnerFilter = (req) => {
  * - pagination: ?page=1&limit=10
  * Response: { contacts: [], pagination: { total, page, limit, pages }, filters: { ... } }
  */
-const getContacts = async (req, res, next) => {
+const getContacts = (req, res, next) => listContacts(req, res, next, {});
+
+// Express 5 makes req.query read-only, so forced filters are passed in rather than written onto it.
+const listContacts = async (req, res, next, forced) => {
   try {
-    const page = Math.max(parseInt(req.query.page) || 1, 1);
-    const limit = Math.min(parseInt(req.query.limit) || 10, 100);
+    const query = { ...req.query, ...forced };
+    const page = Math.max(parseInt(query.page) || 1, 1);
+    const limit = Math.min(parseInt(query.limit) || 10, 100);
     const offset = (page - 1) * limit;
 
     const filters = buildOwnerFilter(req);
 
     // Existing field-level regex searches
-    if (req.query.name) filters.name = new RegExp(req.query.name, 'i');
-    if (req.query.phone) filters.phone = new RegExp(req.query.phone, 'i');
-    if (req.query.address) filters.address = new RegExp(req.query.address, 'i');
+    if (query.name) filters.name = containsRegex(query.name);
+    if (query.phone) filters.phone = containsRegex(query.phone);
+    if (query.address) filters.address = containsRegex(query.address);
 
     // Category filter validation
-    if (req.query.category) {
-      const category = req.query.category;
+    if (query.category) {
+      const category = query.category;
       const allowed = ['personal', 'work', 'family', 'business', 'other'];
       if (!allowed.includes(category)) return res.status(400).json({ error: 'Invalid category' });
       filters.category = category;
     }
 
     // isFavorite filter
-    if (typeof req.query.isFavorite !== 'undefined') {
-      const val = String(req.query.isFavorite).toLowerCase();
+    if (typeof query.isFavorite !== 'undefined') {
+      const val = String(query.isFavorite).toLowerCase();
       if (val === 'true') filters.isFavorite = true;
       else if (val === 'false') filters.isFavorite = false;
       else return res.status(400).json({ error: 'isFavorite must be true or false' });
     }
 
     // Tags filtering
-    if (req.query.tags) {
-      const tagsRaw = String(req.query.tags).split(',').map(t => t.toLowerCase().trim()).filter(Boolean);
+    if (query.tags) {
+      const tagsRaw = String(query.tags).split(',').map(t => t.toLowerCase().trim()).filter(Boolean);
       if (tagsRaw.length > 0) {
-        const tagLogic = (req.query.tagLogic || 'OR').toUpperCase();
+        const tagLogic = (query.tagLogic || 'OR').toUpperCase();
         if (!['AND', 'OR'].includes(tagLogic)) return res.status(400).json({ error: 'tagLogic must be AND or OR' });
         if (tagLogic === 'AND') {
           filters.tags = { $all: tagsRaw };
@@ -64,33 +72,20 @@ const getContacts = async (req, res, next) => {
       }
     }
 
-    // Text search (prefer full-text if `search` provided)
-    let useText = false;
-    const queryParts = [];
-    if (req.query.search) {
-      useText = true;
-      queryParts.push({ $text: { $search: req.query.search } });
+    // Partial, case-insensitive match across the searchable fields (a $text search only matches whole words)
+    if (query.search) {
+      const rx = containsRegex(query.search);
+      filters.$or = [{ name: rx }, { phone: rx }, { address: rx }, { notes: rx }];
     }
-
-    // Combine filters
-    const finalQuery = useText ? { $and: [ { ...filters }, ...(queryParts) ] } : { ...filters };
+    const finalQuery = filters;
 
     // Sorting
     const allowedSort = ['name', 'createdAt', 'updatedAt'];
-    const sortBy = req.query.sortBy && allowedSort.includes(req.query.sortBy) ? req.query.sortBy : 'createdAt';
-    const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
-    const sortObj = {};
-    if (useText) {
-      // If text search, we can sort by relevance score first then by requested sort
-      sortObj.score = { $meta: 'textScore' };
-      sortObj[sortBy] = sortOrder;
-    } else {
-      sortObj[sortBy] = sortOrder;
-    }
+    const sortBy = query.sortBy && allowedSort.includes(query.sortBy) ? query.sortBy : 'createdAt';
+    const sortOrder = query.sortOrder === 'asc' ? 1 : -1;
+    const sortObj = { [sortBy]: sortOrder };
 
-    // Execute query
     const findQuery = Contact.find(finalQuery).sort(sortObj).skip(offset).limit(limit).lean();
-    if (useText) findQuery.select({ score: { $meta: 'textScore' } });
 
     const contacts = await findQuery.exec();
     const total = await Contact.countDocuments(finalQuery);
@@ -103,13 +98,13 @@ const getContacts = async (req, res, next) => {
       contacts: normalized,
       pagination: { total, page, limit, pages },
       filters: {
-        search: req.query.search || null,
-        tags: req.query.tags ? req.query.tags.split(',').map(t => t.trim()) : [],
-        tagLogic: req.query.tagLogic || 'OR',
-        category: req.query.category || null,
-        isFavorite: typeof req.query.isFavorite !== 'undefined' ? req.query.isFavorite : null,
+        search: query.search || null,
+        tags: query.tags ? query.tags.split(',').map(t => t.trim()) : [],
+        tagLogic: query.tagLogic || 'OR',
+        category: query.category || null,
+        isFavorite: typeof query.isFavorite !== 'undefined' ? query.isFavorite : null,
         sortBy,
-        sortOrder: req.query.sortOrder || 'desc'
+        sortOrder: query.sortOrder || 'desc'
       }
     });
   } catch (err) {
@@ -143,8 +138,7 @@ const getContactById = async (req, res, next) => {
  */
 const getFavorites = async (req, res, next) => {
   // forward to getContacts with isFavorite=true
-  req.query.isFavorite = 'true';
-  return getContacts(req, res, next);
+  return listContacts(req, res, next, { isFavorite: 'true' });
 };
 
 /**
@@ -188,8 +182,7 @@ const getTags = async (req, res, next) => {
  * Filter contacts by category (supports pagination/sort)
  */
 const getByCategory = async (req, res, next) => {
-  req.query.category = req.params.category;
-  return getContacts(req, res, next);
+  return listContacts(req, res, next, { category: req.params.category });
 };
 
 /**
@@ -223,7 +216,7 @@ const updateTags = async (req, res, next) => {
     // add tags ensuring uniqueness
     for (const a of toAdd) current.add(a);
 
-    const finalTags = Array.from(current).slice(0, 10); // enforce max 10
+    const finalTags = Array.from(current);
     if (finalTags.length > 10) return res.status(400).json({ error: 'Resulting tags exceed maximum allowed (10)' });
 
     contact.tags = finalTags;

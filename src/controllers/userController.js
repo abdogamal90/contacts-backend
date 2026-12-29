@@ -1,5 +1,11 @@
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { jwtSecret } = require('../config');
+
+// The JWT carries the username, so a rename must come with a fresh token or the old one goes stale.
+const signToken = (user) =>
+  jwt.sign({ id: user._id, username: user.username, role: user.role }, jwtSecret, { expiresIn: '1h' });
 
 // Get current user's profile
 exports.getProfile = async (req, res, next) => {
@@ -34,7 +40,7 @@ exports.updateUsername = async (req, res, next) => {
       // If user exists but update failed, username must equal current username
       if (currentUser.username === username) {
         // Username unchanged, return current user
-        return res.json({ ...currentUser.toObject(), password: undefined });
+        return res.json({ ...currentUser.toObject(), password: undefined, token: signToken(currentUser) });
       }
       // Otherwise, check if username taken by another user
       const exists = await User.findOne({ username });
@@ -44,7 +50,7 @@ exports.updateUsername = async (req, res, next) => {
       // Shouldn't reach here, but handle gracefully
       return res.status(500).json({ error: 'Update failed' });
     }
-    res.json(user);
+    res.json({ ...user.toObject(), token: signToken(user) });
   } catch (err) {
     next(err);
   }
