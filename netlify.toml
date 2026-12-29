@@ -1,0 +1,6 @@
+# This repository is a Node API, not a static site. If a Netlify site is connected to it,
+# the build only publishes a placeholder page so previews do not run the server (which needs
+# JWT_SECRET and a database) as a build step. Deploy the API on a Node/Docker host instead.
+[build]
+  command = "mkdir -p dist && echo 'contacts-backend is an API; it is not hosted on Netlify.' > dist/index.html"
+  publish = "dist"

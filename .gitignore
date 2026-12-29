@@ -41,3 +41,4 @@ temp
 # Docker volumes (if running locally)
 mongo-data/
 
+dist
