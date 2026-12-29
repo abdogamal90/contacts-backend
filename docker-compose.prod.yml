@@ -28,6 +28,31 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # HTTPS reverse proxy - terminates TLS for DOMAIN and forwards to the API over the backend network
+  caddy:
+    image: caddy:2-alpine
+    container_name: contacts-caddy-prod
+    environment:
+      DOMAIN: ${DOMAIN}
+      PORT: ${PORT:-3000}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+    restart: always
+    networks:
+      - backend
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # MongoDB Database Service - Production
   mongo:
     image: mongo:6.0
@@ -58,6 +83,10 @@ services:
 
 volumes:
   mongo-data:
+    driver: local
+  caddy-data:
+    driver: local
+  caddy-config:
     driver: local
 
 networks:
